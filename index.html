@@ -4463,7 +4463,7 @@
   }
   function lzDownload(blob, name) {
     var u = URL.createObjectURL(blob), a = document.createElement("a");
-    a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    a.href = u; a.download = name; a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(u); }, 8000);
   }
   function lzFiles() { return [new File([lzBlob], lzBlobName, { type: "application/pdf" })]; }
@@ -4484,11 +4484,10 @@
       var data = { date: now, pos: lzPos, note: $("lzNote").value.trim(), parcel: lzParcel, photos: lzPhotos.slice(), map: r.map, road: r.road, fileTitle: "Fiche de localisation — arbre mort" };
       var blob = lzBuildPdf(data);
       lzBlob = blob; lzBlobName = base + ".pdf";
-      lzDownload(blob, lzBlobName);
-      $("lzShare").textContent = "Partager le PDF";
+      $("lzShare").textContent = "Partager le PDF";   // pas de téléchargement automatique : sur smartphone le PDF s'ouvrait à la place de l'appli, sans retour possible
       $("lzShare").hidden = false;
       if (mapFailed) lzSay("Fiche créée sans fond de carte (connexion Internet nécessaire) : " + lzBlobName, true);
-      else lzSay("Fiche créée : " + lzBlobName + ". Elle contient des champs à remplir (propriétaire, adresse, téléphone, action). Touchez « Partager le PDF » pour l’envoyer.");
+      else lzSay("Fiche créée : " + lzBlobName + ". Elle contient des champs à remplir (propriétaire, adresse, téléphone, action). Touchez « Partager le PDF » : le menu permet d’envoyer, d’enregistrer ou d’ouvrir le fichier dans un lecteur PDF.");
     }).catch(function (err) { lzSay("Création de la fiche impossible : " + (err && err.message || err), true); })
       .then(function () { btn.disabled = false; });
   };
