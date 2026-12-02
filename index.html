@@ -493,7 +493,7 @@
       <option value="ign">Plan IGN</option>
     </select>
   </label>
-  <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="lzWord" type="checkbox" checked style="width:auto;margin:0"> Créer aussi le fichier Word (.docx)</label>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="lzWord" type="checkbox" checked style="width:auto;margin:0"> Créer aussi les versions modifiables (Word .docx + HTML)</label>
   <p class="hint" id="lzMsg" role="status" hidden style="margin-top:10px"></p>
   <div class="row" style="margin-top:10px">
     <button id="lzPdf" style="flex:1;color:#fff;background:var(--go)">Créer la fiche</button>
@@ -4059,7 +4059,7 @@
   // ---------- Localiseur : repérage d'un arbre mort (observation, photo, parcelle, PDF) ----------
   // Ouvert depuis la fenêtre de la punaise. Position = GPS si la géolocalisation est active, sinon position de la punaise.
   // La parcelle se choisit en touchant la carte (la couche « Parcelles cadastrales » est activée automatiquement).
-  var lzPos = null, lzPinPos = null, lzParcel = null, lzPhotos = [], lzPick = false, lzBar = null, lzBlob = null, lzBlobName = "", lzDocx = null, lzDocxName = "", lzAcc = null, lzSeq = 0;
+  var lzPos = null, lzPinPos = null, lzParcel = null, lzPhotos = [], lzPick = false, lzBar = null, lzBlob = null, lzBlobName = "", lzDocx = null, lzDocxName = "", lzHtml = null, lzHtmlName = "", lzAcc = null, lzSeq = 0;
   var LZ_MAXPH = 4, LZ_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
   // Carte du PDF : tuiles IGN (orthophoto ou plan) assemblées sur un canvas, avec contour de la parcelle, position, échelle et nord.
@@ -4407,6 +4407,40 @@
     ].concat(files);
     return new Blob([zipStore(all)], { type: LZ_DOCX });
   }
+  // Version modifiable acceptée par le partage Android (text/html) : s'ouvre et s'édite dans Word, Google Docs, LibreOffice
+  function lzBuildHtml(d) {
+    function E(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+    function b64(u8) { var o = "", i; for (i = 0; i < u8.length; i += 8192) o += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(o); }
+    function img(im, w) { var h = Math.round(w * im.h / im.w); return '<img src="data:image/jpeg;base64,' + b64(im.bytes) + '" width="' + w + '" height="' + h + '" alt="">'; }
+    function row(k, v) { return '<tr><td width="150" valign="top"><b>' + E(k) + '</b></td><td>' + v + '</td></tr>'; }
+    function nl(t) { return E(t).replace(/\r?\n/g, "<br>"); }
+    var when = ""; try { when = d.date.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }); } catch (e) { when = d.date.toISOString(); }
+    var ll = d.pos.lat.toFixed(6) + "," + d.pos.lng.toFixed(6), link = "https://www.google.com/maps?q=" + ll;
+    var h = '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Fiche de localisation — arbre mort</title></head><body style="font-family:Arial,sans-serif;font-size:11pt;max-width:760px;margin:auto">';
+    h += '<table width="100%" cellpadding="10" style="background:#14342F;color:#fff"><tr><td><h1 style="margin:0;font-size:20pt">Fiche de localisation — arbre mort</h1><p style="margin:4px 0 0">VHMaps · ' + E(when) + '</p></td></tr></table>';
+    h += '<h2 style="color:#14342F">Localisation</h2><table width="100%" cellpadding="5">';
+    h += row("Date et heure", E(when)) + row("Coordonnées", E(d.pos.lat.toFixed(6) + ", " + d.pos.lng.toFixed(6)) + " (WGS 84)");
+    h += row("Source", d.pos.gps ? "GPS de l’appareil" + (d.pos.acc ? " (précision ± " + Math.round(d.pos.acc) + " m)" : "") : "Position de la punaise sur la carte (GPS inactif)");
+    if (d.road) h += row("Route / PR", E(d.road));
+    h += row("Lien carte", '<a href="' + link + '">' + link + '</a>') + '</table>';
+    h += '<h2 style="color:#14342F">Parcelle cadastrale</h2>';
+    if (d.parcel) {
+      var pr = d.parcel.properties || {}, num = /^\d+$/.test(pr.numero || "") ? String(parseInt(pr.numero, 10)) : (pr.numero || "?"), m2 = Number(pr.contenance) || 0;
+      h += '<table width="100%" cellpadding="5">' + row("Commune", E((pr.nom_com || "—") + (pr.code_insee ? " (INSEE " + pr.code_insee + ")" : "")))
+        + row("Section / numéro", E((pr.section || "?").replace(/^0+(?=\w)/, "") + " " + num))
+        + row("Contenance", m2 ? E(m2.toLocaleString("fr-FR") + " m² (" + (m2 / 10000).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ha)") : "non renseignée")
+        + row("Référence (IDU)", E(pr.idu || "—")) + '</table><p style="color:#737373;font-size:8pt">Source : Parcellaire Express, IGN. Référence indicative, à confirmer au cadastre.</p>';
+    } else h += '<p>Non renseignée</p>';
+    h += '<h2 style="color:#14342F">Observation</h2><p>' + nl(d.note || "—") + '</p>';
+    h += '<h2 style="color:#14342F">Plan de situation</h2>';
+    h += d.map ? '<p>' + img(d.map, 640) + '</p><p style="color:#737373;font-size:8pt">Contour orange : parcelle cadastrale · point rouge : position relevée</p>'
+      : '<p style="color:#737373">Fond de carte indisponible. Voir les coordonnées et le lien carte ci-dessus.</p>';
+    var ph = d.photos || [];
+    h += '<h2 style="color:#14342F">' + (ph.length > 1 ? "Photos" : "Photo") + '</h2>';
+    if (!ph.length) h += '<p style="color:#737373">Aucune photo</p>';
+    else ph.forEach(function (im, i) { h += '<p>' + img(im, ph.length === 1 ? 640 : 460) + '<br><span style="color:#737373;font-size:8pt">Photo ' + (i + 1) + '/' + ph.length + '</span></p>'; });
+    return new Blob([h + '<p style="color:#737373;font-size:8pt">VHMaps — fiche de localisation</p></body></html>'], { type: "text/html" });
+  }
   function lzSetPos() {
     if (locating && lastFix) lzPos = { lat: lastFix.lat, lng: lastFix.lon, acc: lzAcc, gps: true };
     else if (lzPinPos) lzPos = { lat: lzPinPos.lat, lng: lzPinPos.lng, gps: false };
@@ -4435,7 +4469,7 @@
     $("lzShare").hidden = !lzBlob;
   }
   function lzShow() { lzRender(); var dlg = $("lzDlg"); if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", ""); } }
-  function lzDirty() { lzBlob = null; lzDocx = null; $("lzShare").hidden = true; }
+  function lzDirty() { lzBlob = null; lzDocx = null; lzHtml = null; $("lzShare").hidden = true; }
   function lzOpen(ll) {
     lzPinPos = ll;
     if (!lzPos || !lzPos.gps) lzSetPos();
@@ -4549,9 +4583,10 @@
     a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(u); }, 8000);
   }
-  function lzFiles(withDocx) {
+  function lzFiles(kind) {   // kind : "docx" | "html" | rien (PDF seul)
     var f = [new File([lzBlob], lzBlobName, { type: "application/pdf" })];
-    if (withDocx && lzDocx) f.push(new File([lzDocx], lzDocxName, { type: LZ_DOCX }));
+    if (kind === "docx" && lzDocx) f.push(new File([lzDocx], lzDocxName, { type: LZ_DOCX }));
+    if (kind === "html" && lzHtml) f.push(new File([lzHtml], lzHtmlName, { type: "text/html" }));
     return f;
   }
   function lzCanShare(files) { try { return !!(navigator.canShare && navigator.canShare({ files: files })); } catch (e) { return false; } }
@@ -4571,10 +4606,12 @@
       var data = { date: now, pos: lzPos, note: $("lzNote").value.trim(), parcel: lzParcel, photos: lzPhotos.slice(), map: r.map, road: r.road, fileTitle: "Fiche de localisation — arbre mort" };
       var blob = lzBuildPdf(data), docx = null, wordErr = "";
       if ($("lzWord").checked) { try { docx = lzBuildDocx(data); } catch (e) { wordErr = (e && e.message) || String(e); } }
-      lzBlob = blob; lzBlobName = base + ".pdf"; lzDocx = docx; lzDocxName = base + ".docx";
+      var html = null;
+      if ($("lzWord").checked) { try { html = lzBuildHtml(data); } catch (e) { html = null; } }
+      lzBlob = blob; lzBlobName = base + ".pdf"; lzDocx = docx; lzDocxName = base + ".docx"; lzHtml = html; lzHtmlName = base + ".html";
       lzDownload(blob, lzBlobName);
       if (docx) setTimeout(function () { lzDownload(docx, lzDocxName); }, 700);
-      $("lzShare").textContent = docx ? "Partager PDF + Word" : "Partager le PDF";
+      $("lzShare").textContent = (docx || html) ? "Partager PDF + version modifiable" : "Partager le PDF";
       $("lzShare").hidden = false;
       if (wordErr) lzSay("PDF créé, mais le fichier Word a échoué : " + wordErr, true);
       else if (mapFailed) lzSay("Fiche créée sans fond de carte (connexion Internet nécessaire) : " + lzBlobName + (docx ? " et " + lzDocxName : ""), true);
@@ -4584,21 +4621,23 @@
   };
   $("lzShare").onclick = function () {
     if (!lzBlob) { lzSay("Créez d’abord la fiche.", true); return; }
-    var title = "Fiche de localisation — arbre mort", total = lzDocx ? 2 : 1;
+    var title = "Fiche de localisation — arbre mort";
     function saveAll(why) {   // dernier recours : enregistrer les fichiers
       lzDownload(lzBlob, lzBlobName);
       if (lzDocx) setTimeout(function () { lzDownload(lzDocx, lzDocxName); }, 700);
+      if (lzHtml) setTimeout(function () { lzDownload(lzHtml, lzHtmlName); }, 1400);
       lzSay(why + " Les fichiers sont enregistrés dans vos téléchargements : joignez-les depuis votre messagerie.", true);
     }
     if (!navigator.share) { saveAll("Le partage n’est pas pris en charge par ce navigateur."); return; }
-    var tries = (lzDocx ? [lzFiles(true)] : []).concat([lzFiles(false)]).filter(lzCanShare);
+    var tries = [];   // du plus complet au plus simple ; Android refuse souvent le .docx, accepte le .html
+    if (lzDocx) tries.push({ f: lzFiles("docx"), n: "PDF + Word partagés." });
+    if (lzHtml) tries.push({ f: lzFiles("html"), n: "PDF + version modifiable (HTML) partagés : ouvrez le .html avec Word ou Google Docs pour le modifier." });
+    tries.push({ f: lzFiles(), n: "PDF partagé (ce navigateur refuse la version modifiable)." });
+    tries = tries.filter(function (t) { return lzCanShare(t.f); });
     if (!tries.length) { saveAll("Ce navigateur ne sait pas partager de fichiers."); return; }
     (function next(i) {
       if (i >= tries.length) { saveAll("Le partage a échoué."); return; }
-      var files = tries[i];
-      navigator.share({ files: files, title: title }).then(function () {
-        lzSay(files.length < total ? "PDF partagé. Ce téléphone refuse de joindre le Word au partage : il est dans vos téléchargements." : "Fiche partagée.");
-      }).catch(function (err) {
+      navigator.share({ files: tries[i].f, title: title }).then(function () { lzSay(tries[i].n); }).catch(function (err) {
         if (err && err.name === "AbortError") return;   // annulé par l'utilisateur
         next(i + 1);
       });
@@ -4606,7 +4645,7 @@
   };
   $("lzReset").onclick = function () {
     if (!confirm("Effacer ce repérage (observation, photos, parcelle) ?")) return;
-    lzPos = null; lzParcel = null; lzPhotos = []; lzBlob = null; lzDocx = null; $("lzNote").value = ""; $("lzPhotoIn").value = ""; $("lzPhotoGalIn").value = "";
+    lzPos = null; lzParcel = null; lzPhotos = []; lzBlob = null; lzDocx = null; lzHtml = null; $("lzNote").value = ""; $("lzPhotoIn").value = ""; $("lzPhotoGalIn").value = "";
     lzSetPos(); lzRender(); say("Repérage effacé.");
   };
   $("lzClose").onclick = function () { $("lzDlg").close(); };
