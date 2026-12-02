@@ -493,7 +493,6 @@
       <option value="ign">Plan IGN</option>
     </select>
   </label>
-  <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="lzWord" type="checkbox" checked style="width:auto;margin:0"> Créer aussi les versions modifiables (Word .docx + HTML)</label>
   <p class="hint" id="lzMsg" role="status" hidden style="margin-top:10px"></p>
   <div class="row" style="margin-top:10px">
     <button id="lzPdf" style="flex:1;color:#fff;background:var(--go)">Créer la fiche</button>
@@ -4059,8 +4058,8 @@
   // ---------- Localiseur : repérage d'un arbre mort (observation, photo, parcelle, PDF) ----------
   // Ouvert depuis la fenêtre de la punaise. Position = GPS si la géolocalisation est active, sinon position de la punaise.
   // La parcelle se choisit en touchant la carte (la couche « Parcelles cadastrales » est activée automatiquement).
-  var lzPos = null, lzPinPos = null, lzParcel = null, lzPhotos = [], lzPick = false, lzBar = null, lzBlob = null, lzBlobName = "", lzDocx = null, lzDocxName = "", lzHtml = null, lzHtmlName = "", lzZip = null, lzZipName = "", lzAcc = null, lzSeq = 0;
-  var LZ_MAXPH = 4, LZ_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  var lzPos = null, lzPinPos = null, lzParcel = null, lzPhotos = [], lzPick = false, lzBar = null, lzBlob = null, lzBlobName = "", lzAcc = null, lzSeq = 0;
+  var LZ_MAXPH = 4;
 
   // Carte du PDF : tuiles IGN (orthophoto ou plan) assemblées sur un canvas, avec contour de la parcelle, position, échelle et nord.
   // Renvoie { w, h, bytes (JPEG), attr } ; rejette si aucune tuile n'a pu être chargée (le PDF utilise alors le plan schématique).
@@ -4247,9 +4246,9 @@
     H("Observation (champ modifiable)");
     fld("observation", M, y + 10, PW - 2 * M, oH, d.note || "", true);
     y = y + 10 - oH - 18;
-    if (y < M + 9 * 26 + 50) np();
+    if (y < M + 4 * 26 + 50) np();
     H("À compléter sur place (champs modifiables)");
-    [["proprietaire", "Propriétaire"], ["prop_adresse", "Adresse du propriétaire"], ["prop_tel", "Téléphone du propriétaire"], ["essence", "Essence / espèce"], ["hauteur", "Hauteur estimée (m)"], ["diametre", "Diamètre à 1,30 m (cm)"], ["urgence", "Urgence / danger"], ["action", "Action préconisée"], ["observateur", "Observateur"]].forEach(function (f) {
+    [["proprietaire", "Propriétaire"], ["prop_adresse", "Adresse du propriétaire"], ["prop_tel", "Téléphone du propriétaire"], ["action", "Action préconisée"]].forEach(function (f) {
       T(f[1], M, y, 10.5, true); fld(f[0], M + 170, y + 13, PW - 2 * M - 170, 20, "", false); y -= 26;
     });
     y -= 10;
@@ -4325,142 +4324,6 @@
   }
   // @@PDF-END
 
-  // Fiche au format Word (.docx) : même contenu que le PDF, sans bibliothèque (archive ZIP non compressée via zipStore)
-  function lzBuildDocx(d) {
-    var GREEN = "14342F", CW = 9638, imgN = 0, rels = [], files = [], hlN = 0;
-    function E(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ""); }
-    function run(t, o) {
-      o = o || {};
-      return "<w:r><w:rPr>" + (o.b ? "<w:b/>" : "") + (o.color ? '<w:color w:val="' + o.color + '"/>' : "") + (o.u ? '<w:u w:val="single"/>' : "") + '<w:sz w:val="' + (o.sz || 21) + '"/></w:rPr><w:t xml:space="preserve">' + E(t) + "</w:t></w:r>";
-    }
-    function para(inner, o) {
-      o = o || {};
-      return "<w:p><w:pPr>" + (o.keep ? "<w:keepNext/>" : "") +
-        (o.band ? '<w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="' + GREEN + '"/><w:left w:val="single" w:sz="4" w:space="6" w:color="' + GREEN + '"/><w:bottom w:val="single" w:sz="4" w:space="6" w:color="' + GREEN + '"/><w:right w:val="single" w:sz="4" w:space="6" w:color="' + GREEN + '"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="' + GREEN + '"/>' : "") +
-        (o.line ? '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="2" w:color="CCCCCC"/></w:pBdr>' : "") +
-        '<w:spacing w:before="' + (o.before || 0) + '" w:after="' + (o.after || 0) + '"/>' + (o.center ? '<w:jc w:val="center"/>' : "") + (o.band ? '<w:ind w:left="170" w:right="170"/>' : "") +
-        "</w:pPr>" + inner + "</w:p>";
-    }
-    function H(t) { return para(run(t, { b: 1, sz: 24, color: GREEN }), { line: 1, before: 260, after: 100, keep: 1 }); }
-    function textParas(t, o) { return String(t).split(/\r?\n/).map(function (l) { return para(run(l, o), { after: 40 }); }).join(""); }
-    function cell(w, inner) { return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr>' + (inner || "<w:p/>") + "</w:tc>"; }
-    function kv(rows) {   // tableau libellé / valeur ; valeur = texte ou {link: url}
-      var x = '<w:tbl><w:tblPr><w:tblW w:w="' + CW + '" w:type="dxa"/><w:tblBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="DDDDDD"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="DDDDDD"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="50" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="2300"/><w:gridCol w:w="' + (CW - 2300) + '"/></w:tblGrid>';
-      rows.forEach(function (r) {
-        var v;
-        if (r[1] && typeof r[1] === "object" && r[1].link) {
-          hlN++; var id = "rIdLink" + hlN;
-          rels.push('<Relationship Id="' + id + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' + E(r[1].link) + '" TargetMode="External"/>');
-          v = '<w:p><w:hyperlink r:id="' + id + '">' + run(r[1].link, { color: "0563C1", u: 1, sz: 19 }) + "</w:hyperlink></w:p>";
-        } else v = textParas(r[1]);
-        x += '<w:tr><w:trPr><w:cantSplit/></w:trPr>' + cell(2300, para(run(r[0], { b: 1 }))) + cell(CW - 2300, v) + "</w:tr>";
-      });
-      return x + "</w:tbl>";
-    }
-    function addImg(im) {   // enregistre l'image JPEG et renvoie l'identifiant de relation
-      imgN++;
-      files.push({ name: "word/media/image" + imgN + ".jpg", data: im.bytes });
-      rels.push('<Relationship Id="rIdImg' + imgN + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image' + imgN + '.jpg"/>');
-      return "rIdImg" + imgN;
-    }
-    function pic(im, maxW, maxH) {
-      var sc = Math.min(maxW / im.w, maxH / im.h), cx = Math.round(im.w * sc), cy = Math.round(im.h * sc), rid = addImg(im), n = imgN;
-      return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:docPr id="' + n + '" name="Image ' + n + '"/>' +
-        '<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>' +
-        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
-        '<pic:nvPicPr><pic:cNvPr id="' + n + '" name="image' + n + '.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
-        '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
-    }
-    var when = ""; try { when = d.date.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }); } catch (e) { when = d.date.toISOString(); }
-    var b = "";
-    b += para(run("Fiche de localisation — arbre mort", { b: 1, sz: 34, color: "FFFFFF" }), { band: 1 });
-    b += para(run("VHMaps · " + when, { sz: 19, color: "D9E6E3" }), { band: 1 });
-    b += H("Localisation");
-    var loc = [["Date et heure", when],
-      ["Coordonnées", d.pos.lat.toFixed(6) + ", " + d.pos.lng.toFixed(6) + "  (WGS 84, degrés décimaux)"],
-      ["Source", d.pos.gps ? "GPS de l’appareil" + (d.pos.acc ? " (précision ± " + Math.round(d.pos.acc) + " m)" : "") : "Position de la punaise sur la carte (GPS inactif)"]];
-    if (d.road) loc.push(["Route / PR", d.road]);
-    loc.push(["Lien carte", { link: "https://www.google.com/maps?q=" + d.pos.lat.toFixed(6) + "," + d.pos.lng.toFixed(6) }]);
-    b += kv(loc);
-    b += H("Parcelle cadastrale");
-    if (d.parcel) {
-      var pr = d.parcel.properties || {}, num = /^\d+$/.test(pr.numero || "") ? String(parseInt(pr.numero, 10)) : (pr.numero || "?"), m2 = Number(pr.contenance) || 0;
-      b += kv([["Commune", (pr.nom_com || "—") + (pr.code_insee ? " (INSEE " + pr.code_insee + ")" : "")],
-        ["Section / numéro", (pr.section || "?").replace(/^0+(?=\w)/, "") + " " + num],
-        ["Contenance", m2 ? m2.toLocaleString("fr-FR") + " m² (" + (m2 / 10000).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ha)" : "non renseignée"],
-        ["Référence (IDU)", pr.idu || "—"]]);
-      b += para(run("Source : Parcellaire Express, IGN. Référence indicative, à confirmer au cadastre.", { sz: 16, color: "737373" }), { before: 60 });
-    } else b += kv([["Parcelle", "Non renseignée"]]);
-    b += H("Observation");
-    b += textParas(d.note || "—", { sz: 22 });
-    b += H("Plan de situation");
-    if (d.map) {
-      b += para(pic(d.map, 6100000, 3800000), { after: 40 });
-      b += para(run("Contour orange : parcelle cadastrale · point rouge : position relevée" + (d.map.partial ? " · fond partiellement chargé (connexion)" : ""), { sz: 16, color: "737373" }));
-    } else b += para(run("Fond de carte indisponible (connexion Internet nécessaire à la création de la fiche). Voir les coordonnées et le lien carte ci-dessus.", { sz: 19, color: "737373" }));
-    var ph = d.photos || [];
-    b += H(ph.length > 1 ? "Photos" : "Photo");
-    if (!ph.length) b += para(run("Aucune photo", { sz: 19, color: "737373" }));
-    else if (ph.length === 1) b += para(pic(ph[0], 6100000, 4300000), { after: 40 });
-    else {
-      var tb = '<w:tbl><w:tblPr><w:tblW w:w="' + CW + '" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="' + CW / 2 + '"/><w:gridCol w:w="' + CW / 2 + '"/></w:tblGrid>';
-      for (var i = 0; i < ph.length; i += 2) {
-        tb += "<w:tr><w:trPr><w:cantSplit/></w:trPr>";
-        for (var j = i; j < i + 2; j++) {
-          tb += j < ph.length ? cell(CW / 2, para(pic(ph[j], 2900000, 3000000), { center: 1, before: 60 }) + para(run("Photo " + (j + 1) + "/" + ph.length, { sz: 16, color: "737373" }), { center: 1, after: 80 })) : cell(CW / 2);
-        }
-        tb += "</w:tr>";
-      }
-      b += tb + "</w:tbl>" + para("");
-    }
-    b += para(run("VHMaps — fiche de localisation", { sz: 16, color: "737373" }), { before: 200 });
-    var NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
-    var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' + NS + "><w:body>" + b +
-      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>';
-    var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="Arial"/><w:sz w:val="21"/><w:lang w:val="fr-FR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>';
-    var all = [
-      { name: "[Content_Types].xml", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>' },
-      { name: "_rels/.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
-      { name: "word/document.xml", text: doc },
-      { name: "word/styles.xml", text: styles },
-      { name: "word/_rels/document.xml.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdSty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + rels.join("") + "</Relationships>" }
-    ].concat(files);
-    return new Blob([zipStore(all)], { type: LZ_DOCX });
-  }
-  // Version modifiable acceptée par le partage Android (text/html) : s'ouvre et s'édite dans Word, Google Docs, LibreOffice
-  function lzBuildHtml(d) {
-    function E(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-    function b64(u8) { var o = "", i; for (i = 0; i < u8.length; i += 8192) o += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(o); }
-    function img(im, w) { var h = Math.round(w * im.h / im.w); return '<img src="data:image/jpeg;base64,' + b64(im.bytes) + '" width="' + w + '" height="' + h + '" alt="">'; }
-    function row(k, v) { return '<tr><td width="150" valign="top"><b>' + E(k) + '</b></td><td>' + v + '</td></tr>'; }
-    function nl(t) { return E(t).replace(/\r?\n/g, "<br>"); }
-    var when = ""; try { when = d.date.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }); } catch (e) { when = d.date.toISOString(); }
-    var ll = d.pos.lat.toFixed(6) + "," + d.pos.lng.toFixed(6), link = "https://www.google.com/maps?q=" + ll;
-    var h = '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Fiche de localisation — arbre mort</title></head><body style="font-family:Arial,sans-serif;font-size:11pt;max-width:760px;margin:auto">';
-    h += '<table width="100%" cellpadding="10" style="background:#14342F;color:#fff"><tr><td><h1 style="margin:0;font-size:20pt">Fiche de localisation — arbre mort</h1><p style="margin:4px 0 0">VHMaps · ' + E(when) + '</p></td></tr></table>';
-    h += '<h2 style="color:#14342F">Localisation</h2><table width="100%" cellpadding="5">';
-    h += row("Date et heure", E(when)) + row("Coordonnées", E(d.pos.lat.toFixed(6) + ", " + d.pos.lng.toFixed(6)) + " (WGS 84)");
-    h += row("Source", d.pos.gps ? "GPS de l’appareil" + (d.pos.acc ? " (précision ± " + Math.round(d.pos.acc) + " m)" : "") : "Position de la punaise sur la carte (GPS inactif)");
-    if (d.road) h += row("Route / PR", E(d.road));
-    h += row("Lien carte", '<a href="' + link + '">' + link + '</a>') + '</table>';
-    h += '<h2 style="color:#14342F">Parcelle cadastrale</h2>';
-    if (d.parcel) {
-      var pr = d.parcel.properties || {}, num = /^\d+$/.test(pr.numero || "") ? String(parseInt(pr.numero, 10)) : (pr.numero || "?"), m2 = Number(pr.contenance) || 0;
-      h += '<table width="100%" cellpadding="5">' + row("Commune", E((pr.nom_com || "—") + (pr.code_insee ? " (INSEE " + pr.code_insee + ")" : "")))
-        + row("Section / numéro", E((pr.section || "?").replace(/^0+(?=\w)/, "") + " " + num))
-        + row("Contenance", m2 ? E(m2.toLocaleString("fr-FR") + " m² (" + (m2 / 10000).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ha)") : "non renseignée")
-        + row("Référence (IDU)", E(pr.idu || "—")) + '</table><p style="color:#737373;font-size:8pt">Source : Parcellaire Express, IGN. Référence indicative, à confirmer au cadastre.</p>';
-    } else h += '<p>Non renseignée</p>';
-    h += '<h2 style="color:#14342F">Observation</h2><p>' + nl(d.note || "—") + '</p>';
-    h += '<h2 style="color:#14342F">Plan de situation</h2>';
-    h += d.map ? '<p>' + img(d.map, 640) + '</p><p style="color:#737373;font-size:8pt">Contour orange : parcelle cadastrale · point rouge : position relevée</p>'
-      : '<p style="color:#737373">Fond de carte indisponible. Voir les coordonnées et le lien carte ci-dessus.</p>';
-    var ph = d.photos || [];
-    h += '<h2 style="color:#14342F">' + (ph.length > 1 ? "Photos" : "Photo") + '</h2>';
-    if (!ph.length) h += '<p style="color:#737373">Aucune photo</p>';
-    else ph.forEach(function (im, i) { h += '<p>' + img(im, ph.length === 1 ? 640 : 460) + '<br><span style="color:#737373;font-size:8pt">Photo ' + (i + 1) + '/' + ph.length + '</span></p>'; });
-    return new Blob([h + '<p style="color:#737373;font-size:8pt">VHMaps — fiche de localisation</p></body></html>'], { type: "text/html" });
-  }
   function lzSetPos() {
     if (locating && lastFix) lzPos = { lat: lastFix.lat, lng: lastFix.lon, acc: lzAcc, gps: true };
     else if (lzPinPos) lzPos = { lat: lzPinPos.lat, lng: lzPinPos.lng, gps: false };
@@ -4489,7 +4352,7 @@
     $("lzShare").hidden = !lzBlob;
   }
   function lzShow() { lzRender(); var dlg = $("lzDlg"); if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", ""); } }
-  function lzDirty() { lzBlob = null; lzDocx = null; lzHtml = null; lzZip = null; $("lzShare").hidden = true; }
+  function lzDirty() { lzBlob = null; $("lzShare").hidden = true; }
   function lzOpen(ll) {
     lzPinPos = ll;
     if (!lzPos || !lzPos.gps) lzSetPos();
@@ -4603,13 +4466,7 @@
     a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(u); }, 8000);
   }
-  function lzFiles(kind) {   // kind : "docx" | "html" | rien (PDF seul)
-    var f = [new File([lzBlob], lzBlobName, { type: "application/pdf" })];
-    if (kind === "docx" && lzDocx) f.push(new File([lzDocx], lzDocxName, { type: LZ_DOCX }));
-    if (kind === "zip") return lzZip ? [new File([lzZip], lzZipName, { type: "application/zip" })] : [];
-    if (kind === "html" && lzHtml) f.push(new File([lzHtml], lzHtmlName, { type: "text/html" }));
-    return f;
-  }
+  function lzFiles() { return [new File([lzBlob], lzBlobName, { type: "application/pdf" })]; }
   function lzCanShare(files) { try { return !!(navigator.canShare && navigator.canShare({ files: files })); } catch (e) { return false; } }
   $("lzPdf").onclick = function () {
     if (!lzPos) { lzSay("Position indisponible : impossible de créer la fiche.", true); return; }
@@ -4625,56 +4482,33 @@
     }).then(function (r) {
       if (mapFailed) lzSay("Fond de carte indisponible (connexion Internet nécessaire) : plan schématique utilisé dans le PDF.", true);
       var data = { date: now, pos: lzPos, note: $("lzNote").value.trim(), parcel: lzParcel, photos: lzPhotos.slice(), map: r.map, road: r.road, fileTitle: "Fiche de localisation — arbre mort" };
-      var blob = lzBuildPdf(data), docx = null, wordErr = "";
-      if ($("lzWord").checked) { try { docx = lzBuildDocx(data); } catch (e) { wordErr = (e && e.message) || String(e); } }
-      var html = null;
-      if ($("lzWord").checked) { try { html = lzBuildHtml(data); } catch (e) { html = null; } }
-      lzBlob = blob; lzBlobName = base + ".pdf"; lzDocx = docx; lzDocxName = base + ".docx"; lzHtml = html; lzHtmlName = base + ".html"; lzZip = null; lzZipName = base + ".zip";
-      if (docx) {   // archive PDF + Word préparée à l'avance (le partage doit partir directement du toucher)
-        var zb = blob, zd = docx, zn = lzBlobName, zdn = lzDocxName;
-        Promise.all([zb.arrayBuffer(), zd.arrayBuffer()]).then(function (ab) {
-          if (lzBlob !== zb) return;
-          lzZip = zipStore([{ name: zn, data: new Uint8Array(ab[0]) }, { name: zdn, data: new Uint8Array(ab[1]) }]);
-        }).catch(function () {});
-      }
+      var blob = lzBuildPdf(data);
+      lzBlob = blob; lzBlobName = base + ".pdf";
       lzDownload(blob, lzBlobName);
-      if (docx) setTimeout(function () { lzDownload(docx, lzDocxName); }, 700);
-      $("lzShare").textContent = (docx || html) ? "Partager PDF + version modifiable" : "Partager le PDF";
+      $("lzShare").textContent = "Partager le PDF";
       $("lzShare").hidden = false;
-      if (wordErr) lzSay("PDF créé, mais le fichier Word a échoué : " + wordErr, true);
-      else if (mapFailed) lzSay("Fiche créée sans fond de carte (connexion Internet nécessaire) : " + lzBlobName + (docx ? " et " + lzDocxName : ""), true);
-      else lzSay("Fiche créée : " + lzBlobName + (docx ? " et " + lzDocxName : "") + ". Touchez « " + $("lzShare").textContent + " » pour l’envoyer.");
+      if (mapFailed) lzSay("Fiche créée sans fond de carte (connexion Internet nécessaire) : " + lzBlobName, true);
+      else lzSay("Fiche créée : " + lzBlobName + ". Elle contient des champs à remplir (propriétaire, adresse, téléphone, action). Touchez « Partager le PDF » pour l’envoyer.");
     }).catch(function (err) { lzSay("Création de la fiche impossible : " + (err && err.message || err), true); })
       .then(function () { btn.disabled = false; });
   };
   $("lzShare").onclick = function () {
     if (!lzBlob) { lzSay("Créez d’abord la fiche.", true); return; }
-    var title = "Fiche de localisation — arbre mort";
-    function saveAll(why) {   // dernier recours : enregistrer les fichiers
+    var files = lzFiles();
+    if (!navigator.share || !lzCanShare(files)) {
       lzDownload(lzBlob, lzBlobName);
-      if (lzDocx) setTimeout(function () { lzDownload(lzDocx, lzDocxName); }, 700);
-      if (lzHtml) setTimeout(function () { lzDownload(lzHtml, lzHtmlName); }, 1400);
-      lzSay(why + " Les fichiers sont enregistrés dans vos téléchargements : joignez-les depuis votre messagerie.", true);
+      lzSay("Le partage de fichiers n’est pas pris en charge ici. Le PDF est enregistré dans vos téléchargements : joignez-le depuis votre messagerie.", true);
+      return;
     }
-    if (!navigator.share) { saveAll("Le partage n’est pas pris en charge par ce navigateur."); return; }
-    var tries = [];   // du plus complet au plus simple ; Android refuse souvent le .docx, accepte le .html
-    if (lzDocx) tries.push({ f: lzFiles("docx"), n: "PDF + Word partagés." });
-    if (lzHtml) tries.push({ f: lzFiles("html"), n: "PDF + version modifiable (HTML) partagés : ouvrez le .html avec Word ou Google Docs pour le modifier." });
-    if (lzZip) tries.push({ f: lzFiles("zip"), n: "Archive .zip (PDF + Word) partagée." });
-    tries.push({ f: lzFiles(), n: "PDF partagé (ce navigateur refuse la version modifiable)." });
-    tries = tries.filter(function (t) { return lzCanShare(t.f); });
-    if (!tries.length) { saveAll("Ce navigateur ne sait pas partager de fichiers."); return; }
-    (function next(i) {
-      if (i >= tries.length) { saveAll("Le partage a échoué."); return; }
-      navigator.share({ files: tries[i].f, title: title }).then(function () { lzSay(tries[i].n); }).catch(function (err) {
-        if (err && err.name === "AbortError") return;   // annulé par l'utilisateur
-        next(i + 1);
-      });
-    })(0);
+    navigator.share({ files: files, title: "Fiche de localisation — arbre mort" }).then(function () { lzSay("Fiche partagée."); }).catch(function (err) {
+      if (err && err.name === "AbortError") return;   // annulé par l'utilisateur
+      lzDownload(lzBlob, lzBlobName);
+      lzSay("Le partage a échoué. Le PDF est enregistré dans vos téléchargements : joignez-le depuis votre messagerie.", true);
+    });
   };
   $("lzReset").onclick = function () {
     if (!confirm("Effacer ce repérage (observation, photos, parcelle) ?")) return;
-    lzPos = null; lzParcel = null; lzPhotos = []; lzBlob = null; lzDocx = null; lzHtml = null; lzZip = null; $("lzNote").value = ""; $("lzPhotoIn").value = ""; $("lzPhotoGalIn").value = "";
+    lzPos = null; lzParcel = null; lzPhotos = []; lzBlob = null; $("lzNote").value = ""; $("lzPhotoIn").value = ""; $("lzPhotoGalIn").value = "";
     lzSetPos(); lzRender(); say("Repérage effacé.");
   };
   $("lzClose").onclick = function () { $("lzDlg").close(); };
