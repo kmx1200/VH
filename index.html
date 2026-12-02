@@ -494,6 +494,7 @@
     </select>
   </label>
   <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="lzWord" type="checkbox" checked style="width:auto;margin:0"> Créer aussi le fichier Word (.docx)</label>
+  <p class="hint" id="lzMsg" role="status" hidden style="margin-top:10px"></p>
   <div class="row" style="margin-top:10px">
     <button id="lzPdf" style="flex:1;color:#fff;background:var(--go)">Créer la fiche</button>
     <button id="lzShare" class="ghost" hidden>Partager</button>
@@ -4538,6 +4539,11 @@
     if (!(locating && lastFix)) { say("Position GPS non disponible : activez la géolocalisation (bouton réticule).", true); return; }
     lzSetPos(); lzDirty(); lzRender(); say("Position actualisée.");
   };
+  function lzSay(t, err) {   // say() écrit hors de la boîte modale (donc invisible) : on double le message dans la boîte
+    say(t, err);
+    var m = $("lzMsg"); if (!m) return;
+    m.textContent = t || ""; m.hidden = !t; m.style.color = err ? "#c0392b" : "";
+  }
   function lzDownload(blob, name) {
     var u = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -4550,18 +4556,18 @@
   }
   function lzCanShare(files) { try { return !!(navigator.canShare && navigator.canShare({ files: files })); } catch (e) { return false; } }
   $("lzPdf").onclick = function () {
-    if (!lzPos) { say("Position indisponible : impossible de créer la fiche.", true); return; }
+    if (!lzPos) { lzSay("Position indisponible : impossible de créer la fiche.", true); return; }
     var btn = this; btn.disabled = true;
     var now = new Date(), p2 = function (v) { return (v < 10 ? "0" : "") + v; };
     var base = "arbre-mort-" + now.getFullYear() + p2(now.getMonth() + 1) + p2(now.getDate()) + "-" + p2(now.getHours()) + p2(now.getMinutes());
-    say("Création de la fiche…");
+    lzSay("Création de la fiche…");
     var mapKey = $("lzBase").value || "ortho", mapFailed = false;
     lzRoad(L.latLng(lzPos.lat, lzPos.lng)).then(function (road) {
-      say("Chargement du fond de carte…");
+      lzSay("Chargement du fond de carte…");
       return lzMapImage(lzParcel && lzParcel.geometry, lzPos, mapKey).catch(function () { mapFailed = true; return null; })
         .then(function (mapImg) { return { road: road, map: mapImg }; });
     }).then(function (r) {
-      if (mapFailed) say("Fond de carte indisponible (connexion Internet nécessaire) : plan schématique utilisé dans le PDF.", true);
+      if (mapFailed) lzSay("Fond de carte indisponible (connexion Internet nécessaire) : plan schématique utilisé dans le PDF.", true);
       var data = { date: now, pos: lzPos, note: $("lzNote").value.trim(), parcel: lzParcel, photos: lzPhotos.slice(), map: r.map, road: r.road, fileTitle: "Fiche de localisation — arbre mort" };
       var blob = lzBuildPdf(data), docx = null, wordErr = "";
       if ($("lzWord").checked) { try { docx = lzBuildDocx(data); } catch (e) { wordErr = (e && e.message) || String(e); } }
@@ -4569,18 +4575,34 @@
       lzDownload(blob, lzBlobName);
       if (docx) setTimeout(function () { lzDownload(docx, lzDocxName); }, 700);
       $("lzShare").textContent = docx ? "Partager PDF + Word" : "Partager le PDF";
-      $("lzShare").hidden = !(lzCanShare(lzFiles(!!docx)) || lzCanShare(lzFiles(false)));
-      if (wordErr) say("PDF créé, mais le fichier Word a échoué : " + wordErr, true);
-      else if (!mapFailed) say("Fiche créée : " + lzBlobName + (docx ? " et " + lzDocxName : ""));
-    }).catch(function (err) { say("Création de la fiche impossible : " + (err && err.message || err), true); })
+      $("lzShare").hidden = false;
+      if (wordErr) lzSay("PDF créé, mais le fichier Word a échoué : " + wordErr, true);
+      else if (mapFailed) lzSay("Fiche créée sans fond de carte (connexion Internet nécessaire) : " + lzBlobName + (docx ? " et " + lzDocxName : ""), true);
+      else lzSay("Fiche créée : " + lzBlobName + (docx ? " et " + lzDocxName : "") + ". Touchez « " + $("lzShare").textContent + " » pour l’envoyer.");
+    }).catch(function (err) { lzSay("Création de la fiche impossible : " + (err && err.message || err), true); })
       .then(function () { btn.disabled = false; });
   };
   $("lzShare").onclick = function () {
-    if (!lzBlob) return;
-    var all = lzFiles(true), title = "Fiche de localisation — arbre mort";
-    var files = lzCanShare(all) ? all : lzFiles(false);
-    if (files.length < all.length) say("Ce téléphone ne permet pas de partager le Word avec le PDF : seul le PDF est partagé (le Word est dans vos téléchargements).", true);
-    navigator.share({ files: files, title: title }).catch(function (err) { if (err && err.name !== "AbortError") say("Partage impossible. Les fichiers sont dans vos téléchargements.", true); });
+    if (!lzBlob) { lzSay("Créez d’abord la fiche.", true); return; }
+    var title = "Fiche de localisation — arbre mort", total = lzDocx ? 2 : 1;
+    function saveAll(why) {   // dernier recours : enregistrer les fichiers
+      lzDownload(lzBlob, lzBlobName);
+      if (lzDocx) setTimeout(function () { lzDownload(lzDocx, lzDocxName); }, 700);
+      lzSay(why + " Les fichiers sont enregistrés dans vos téléchargements : joignez-les depuis votre messagerie.", true);
+    }
+    if (!navigator.share) { saveAll("Le partage n’est pas pris en charge par ce navigateur."); return; }
+    var tries = (lzDocx ? [lzFiles(true)] : []).concat([lzFiles(false)]).filter(lzCanShare);
+    if (!tries.length) { saveAll("Ce navigateur ne sait pas partager de fichiers."); return; }
+    (function next(i) {
+      if (i >= tries.length) { saveAll("Le partage a échoué."); return; }
+      var files = tries[i];
+      navigator.share({ files: files, title: title }).then(function () {
+        lzSay(files.length < total ? "PDF partagé. Ce téléphone refuse de joindre le Word au partage : il est dans vos téléchargements." : "Fiche partagée.");
+      }).catch(function (err) {
+        if (err && err.name === "AbortError") return;   // annulé par l'utilisateur
+        next(i + 1);
+      });
+    })(0);
   };
   $("lzReset").onclick = function () {
     if (!confirm("Effacer ce repérage (observation, photos, parcelle) ?")) return;
