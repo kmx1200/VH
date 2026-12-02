@@ -4241,26 +4241,28 @@
       T("Source : Parcellaire Express, IGN. Référence indicative, à confirmer au cadastre.", M, y + 2, 8, false, "0.45 g"); y -= 12;
     } else row("Parcelle", "Non renseignée");
     y -= 6;
-    var oLines = d.note ? lzWrap(d.note, 10, PW - 2 * M - 8) : [""], oH = Math.max(60, Math.min(300, oLines.length * 13 + 12));
+    var oLines = d.note ? lzWrap(d.note, 10, PW - 2 * M - 8) : [""], oH = Math.max(46, Math.min(300, oLines.length * 13 + 12));
     if (y < M + oH + 50) np();
     H("Observation (champ modifiable)");
     fld("observation", M, y + 10, PW - 2 * M, oH, d.note || "", true);
     y = y + 10 - oH - 18;
-    if (y < M + 4 * 26 + 50) np();
+    if (y < M + 4 * 22 + 50) np();
     H("À compléter sur place (champs modifiables)");
     [["proprietaire", "Propriétaire"], ["prop_adresse", "Adresse du propriétaire"], ["prop_tel", "Téléphone du propriétaire"], ["action", "Action préconisée"]].forEach(function (f) {
-      T(f[1], M, y, 10.5, true); fld(f[0], M + 170, y + 13, PW - 2 * M - 170, 20, "", false); y -= 26;
+      T(f[1], M, y, 10.5, true); fld(f[0], M + 170, y + 12, PW - 2 * M - 170, 18, "", false); y -= 22;
     });
     y -= 10;
     var BW = PW - 2 * M;
-    var MH = d.map ? Math.round(BW * d.map.h / d.map.w) : 230;
-    if (y < M + MH + 60) np();
+    var MH = d.map ? Math.round(BW * d.map.h / d.map.w) : 230, MW = BW, MHfull = MH;
+    var MHmax = y - M - 33;   // place restante sur la page (titre + légende compris) : le plan est réduit pour tenir sur la page 1
+    if (MHmax < 170) { np(); MHmax = y - M - 33; }
+    if (MH > MHmax) { MH = Math.floor(MHmax); if (d.map) MW = Math.round(MH * d.map.w / d.map.h); }
     H("Plan de situation");
-    var by = y - MH + 4;
+    var by = y - MH + 4, mx = M + (BW - MW) / 2;
     if (d.map) {
-      cur.push("q " + n2(BW) + " 0 0 " + n2(MH) + " " + n2(M) + " " + n2(by) + " cm /Im Do Q");
-      cur.push("0.75 G 0.8 w " + M + " " + n2(by) + " " + BW + " " + MH + " re S");
-      T("Contour orange : parcelle cadastrale · point rouge : position relevée" + (d.map.partial ? " · fond partiellement chargé (connexion)" : ""), M, by - 11, 8, false, "0.45 g");
+      cur.push("q " + n2(MW) + " 0 0 " + n2(MH) + " " + n2(mx) + " " + n2(by) + " cm /Im Do Q");
+      cur.push("0.75 G 0.8 w " + n2(mx) + " " + n2(by) + " " + n2(MW) + " " + MH + " re S");
+      T("Contour orange : parcelle cadastrale · point rouge : position relevée" + (d.map.partial ? " · fond partiellement chargé (connexion)" : ""), mx, by - 11, 8, false, "0.45 g");
     } else {
       lzDrawPlan(cur, d.parcel && d.parcel.geometry, d.pos, M, by, BW, MH);
       T("Plan schématique (nord en haut) — fond de carte indisponible", M, by - 11, 8, false, "0.45 g");
@@ -4268,7 +4270,7 @@
     y = by - 30;
     var ph = d.photos || [], nP = ph.length;   // 1 photo : pleine largeur ; 2 à 4 : grille de 2 colonnes
     var pCols = nP > 1 ? 2 : 1, pGap = 12, pW = pCols === 1 ? BW : (BW - pGap) / 2, pH = nP > 1 ? 222 : 300;
-    if (nP ? y < M + pH + 40 : y < M + 60) np();
+    if (nP ? true : y < M + 60) np();   // les photos commencent toujours sur une nouvelle page
     H(nP > 1 ? "Photos" : "Photo");
     if (nP) {
       for (var pi = 0; pi < nP; pi += pCols) {
@@ -4311,7 +4313,7 @@
     obj(infoId, ["<< /Title (" + lzEsc(d.fileTitle || "Fiche de localisation") + ") /Producer (VHMaps) /CreationDate (D:" + dt.getFullYear() + p2(dt.getMonth() + 1) + p2(dt.getDate()) + p2(dt.getHours()) + p2(dt.getMinutes()) + p2(dt.getSeconds()) + ") >>"]);
     fields.forEach(function (f, k) {   // un champ = widget + apparence (lisible même dans un lecteur sans formulaire)
       var wid = fb + 2 * k, ap = wid + 1, pid = first + 2 * f.page;
-      var lines = f.multi ? lzWrap(f.value, 10, f.w - 8) : [f.value], st = "0.97 g 0 0 " + n2(f.w) + " " + n2(f.h) + " re f 0.55 G 0.8 w 0.4 0.4 " + n2(f.w - 0.8) + " " + n2(f.h - 0.8) + " re S /Tx BMC q 2 2 " + n2(f.w - 4) + " " + n2(f.h - 4) + " re W n BT /Helv 10 Tf 0 g 4 " + n2(f.multi ? f.h - 13 : 6) + " Td 13 TL";
+      var lines = f.multi ? lzWrap(f.value, 10, f.w - 8) : [f.value], st = "0.97 g 0 0 " + n2(f.w) + " " + n2(f.h) + " re f 0.55 G 0.8 w 0.4 0.4 " + n2(f.w - 0.8) + " " + n2(f.h - 0.8) + " re S /Tx BMC q 2 2 " + n2(f.w - 4) + " " + n2(f.h - 4) + " re W n BT /Helv 10 Tf 0 g 4 " + n2(f.multi ? f.h - 13 : 5) + " Td 13 TL";
       lines.forEach(function (l, j) { if (l) st += (j ? " T*" : "") + " (" + lzEsc(l) + ") Tj"; else if (j) st += " T*"; });
       st += " ET Q EMC";
       obj(wid, ["<< /Type /Annot /Subtype /Widget /FT /Tx /T (" + f.name + ") /V (" + f.value.split(/\r?\n/).map(lzEsc).join("\\r") + ") /Rect [" + n2(f.x) + " " + n2(f.y) + " " + n2(f.x + f.w) + " " + n2(f.y + f.h) + "] /F 4 /P " + pid + " 0 R /DA (/Helv 10 Tf 0 g)" + (f.multi ? " /Ff 4096" : "") + " /MK << /BC [0.55 0.55 0.55] /BG [0.97 0.97 0.97] >> /BS << /W 1 /S /S >> /AP << /N " + ap + " 0 R >> >>"]);
@@ -4805,7 +4807,7 @@
   // ---------- Cartes hors ligne ----------
   var OFFLINE = "vhmaps-offline-tiles", MAX_TILES = 8000;
   var offBusy = false, offAbort = null;
-  $("appVer").textContent = "VHMaps — version 9.6";
+  $("appVer").textContent = "VHMaps — version 9.8";
   $("offline").innerHTML = ICON("M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14");
 
   function lon2x(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
