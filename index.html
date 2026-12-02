@@ -4059,7 +4059,7 @@
   // ---------- Localiseur : repérage d'un arbre mort (observation, photo, parcelle, PDF) ----------
   // Ouvert depuis la fenêtre de la punaise. Position = GPS si la géolocalisation est active, sinon position de la punaise.
   // La parcelle se choisit en touchant la carte (la couche « Parcelles cadastrales » est activée automatiquement).
-  var lzPos = null, lzPinPos = null, lzParcel = null, lzPhotos = [], lzPick = false, lzBar = null, lzBlob = null, lzBlobName = "", lzDocx = null, lzDocxName = "", lzHtml = null, lzHtmlName = "", lzAcc = null, lzSeq = 0;
+  var lzPos = null, lzPinPos = null, lzParcel = null, lzPhotos = [], lzPick = false, lzBar = null, lzBlob = null, lzBlobName = "", lzDocx = null, lzDocxName = "", lzHtml = null, lzHtmlName = "", lzZip = null, lzZipName = "", lzAcc = null, lzSeq = 0;
   var LZ_MAXPH = 4, LZ_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
   // Carte du PDF : tuiles IGN (orthophoto ou plan) assemblées sur un canvas, avec contour de la parcelle, position, échelle et nord.
@@ -4203,6 +4203,8 @@
   function lzBuildPdf(d) {   // d : { date, pos, note, parcel, photo, map, road, fileTitle }
     var PW = 595, PH = 842, M = 42, pages = [], cur, y, GREEN = "0.078 0.204 0.184 rg";
     var n2 = function (v) { return (Math.round(v * 100) / 100).toString(); };
+    var fields = [];   // champs de formulaire modifiables (AcroForm)
+    function fld(name, x, top, w, h, value, multi) { fields.push({ name: name, page: pages.length - 1, x: x, y: top - h, w: w, h: h, value: value || "", multi: !!multi }); }
     function np() { cur = []; pages.push(cur); y = PH - M; }
     function T(s, x, yy, size, bold, col) { cur.push((col || "0 g") + " BT /F" + (bold ? 2 : 1) + " " + n2(size) + " Tf " + n2(x) + " " + n2(yy) + " Td (" + lzEsc(s) + ") Tj ET"); }
     function H(title) {
@@ -4239,9 +4241,17 @@
       row("Référence (IDU)", pr.idu || "—");
       T("Source : Parcellaire Express, IGN. Référence indicative, à confirmer au cadastre.", M, y + 2, 8, false, "0.45 g"); y -= 12;
     } else row("Parcelle", "Non renseignée");
-    y -= 6; H("Observation");
-    var nl = d.note ? lzWrap(d.note, 11, PW - 2 * M) : ["—"];
-    nl.forEach(function (l) { if (y < M + 24) np(); T(l, M, y, 11, false); y -= 15; });
+    y -= 6;
+    var oLines = d.note ? lzWrap(d.note, 10, PW - 2 * M - 8) : [""], oH = Math.max(60, Math.min(300, oLines.length * 13 + 12));
+    if (y < M + oH + 50) np();
+    H("Observation (champ modifiable)");
+    fld("observation", M, y + 10, PW - 2 * M, oH, d.note || "", true);
+    y = y + 10 - oH - 18;
+    if (y < M + 9 * 26 + 50) np();
+    H("À compléter sur place (champs modifiables)");
+    [["proprietaire", "Propriétaire"], ["prop_adresse", "Adresse du propriétaire"], ["prop_tel", "Téléphone du propriétaire"], ["essence", "Essence / espèce"], ["hauteur", "Hauteur estimée (m)"], ["diametre", "Diamètre à 1,30 m (cm)"], ["urgence", "Urgence / danger"], ["action", "Action préconisée"], ["observateur", "Observateur"]].forEach(function (f) {
+      T(f[1], M, y, 10.5, true); fld(f[0], M + 170, y + 13, PW - 2 * M - 170, 20, "", false); y -= 26;
+    });
     y -= 10;
     var BW = PW - 2 * M;
     var MH = d.map ? Math.round(BW * d.map.h / d.map.w) : 230;
@@ -4285,7 +4295,8 @@
     var kids = pages.map(function (p, i) { return (first + 2 * i) + " 0 R"; }).join(" ");
     var res = "<< /Font << /F1 3 0 R /F2 4 0 R >>" + ((nPh || hasMap) ? " /XObject << " + phs.map(function (p, i) { return "/Ip" + (i + 1) + " " + (5 + i) + " 0 R "; }).join("") + (hasMap ? "/Im " + mapId + " 0 R " : "") + ">>" : "") + " >>";
     put("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
-    obj(1, ["<< /Type /Catalog /Pages 2 0 R >>"]);
+    var fb = first + 2 * pages.length + 1;   // premier objet des champs (après l'objet Info)
+    obj(1, ["<< /Type /Catalog /Pages 2 0 R" + (fields.length ? " /AcroForm << /Fields [" + fields.map(function (f, k) { return (fb + 2 * k) + " 0 R"; }).join(" ") + "] /DR << /Font << /Helv 3 0 R >> >> /DA (/Helv 0 Tf 0 g) >>" : "") + " >>"]);
     obj(2, ["<< /Type /Pages /Kids [" + kids + "] /Count " + pages.length + " >>"]);
     obj(3, ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]);
     obj(4, ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"]);
@@ -4293,12 +4304,21 @@
     if (hasMap) obj(mapId, ["<< /Type /XObject /Subtype /Image /Width " + d.map.w + " /Height " + d.map.h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + d.map.bytes.length + " >>\nstream\n", d.map.bytes, "\nendstream"]);
     pages.forEach(function (p, i) {
       var pid = first + 2 * i, s = p.join("\n");
-      obj(pid, ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + PW + " " + PH + "] /Resources " + res + " /Contents " + (pid + 1) + " 0 R >>"]);
+      obj(pid, ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + PW + " " + PH + "] /Resources " + res + " /Contents " + (pid + 1) + " 0 R" +
+        (function () { var a = []; fields.forEach(function (f, k) { if (f.page === i) a.push((fb + 2 * k) + " 0 R"); }); return a.length ? " /Annots [" + a.join(" ") + "]" : ""; })() + " >>"]);
       obj(pid + 1, ["<< /Length " + s.length + " >>\nstream\n", s, "\nendstream"]);
     });
     var infoId = first + 2 * pages.length, dt = d.date, p2 = function (v) { return (v < 10 ? "0" : "") + v; };
     obj(infoId, ["<< /Title (" + lzEsc(d.fileTitle || "Fiche de localisation") + ") /Producer (VHMaps) /CreationDate (D:" + dt.getFullYear() + p2(dt.getMonth() + 1) + p2(dt.getDate()) + p2(dt.getHours()) + p2(dt.getMinutes()) + p2(dt.getSeconds()) + ") >>"]);
-    var xpos = off, size = infoId + 1, x = "xref\n0 " + size + "\n0000000000 65535 f \n";
+    fields.forEach(function (f, k) {   // un champ = widget + apparence (lisible même dans un lecteur sans formulaire)
+      var wid = fb + 2 * k, ap = wid + 1, pid = first + 2 * f.page;
+      var lines = f.multi ? lzWrap(f.value, 10, f.w - 8) : [f.value], st = "0.97 g 0 0 " + n2(f.w) + " " + n2(f.h) + " re f 0.55 G 0.8 w 0.4 0.4 " + n2(f.w - 0.8) + " " + n2(f.h - 0.8) + " re S /Tx BMC q 2 2 " + n2(f.w - 4) + " " + n2(f.h - 4) + " re W n BT /Helv 10 Tf 0 g 4 " + n2(f.multi ? f.h - 13 : 6) + " Td 13 TL";
+      lines.forEach(function (l, j) { if (l) st += (j ? " T*" : "") + " (" + lzEsc(l) + ") Tj"; else if (j) st += " T*"; });
+      st += " ET Q EMC";
+      obj(wid, ["<< /Type /Annot /Subtype /Widget /FT /Tx /T (" + f.name + ") /V (" + f.value.split(/\r?\n/).map(lzEsc).join("\\r") + ") /Rect [" + n2(f.x) + " " + n2(f.y) + " " + n2(f.x + f.w) + " " + n2(f.y + f.h) + "] /F 4 /P " + pid + " 0 R /DA (/Helv 10 Tf 0 g)" + (f.multi ? " /Ff 4096" : "") + " /MK << /BC [0.55 0.55 0.55] /BG [0.97 0.97 0.97] >> /BS << /W 1 /S /S >> /AP << /N " + ap + " 0 R >> >>"]);
+      obj(ap, ["<< /Type /XObject /Subtype /Form /BBox [0 0 " + n2(f.w) + " " + n2(f.h) + "] /Resources << /Font << /Helv 3 0 R >> >> /Length " + st.length + " >>\nstream\n", st, "\nendstream"]);
+    });
+    var xpos = off, size = fb + 2 * fields.length, x = "xref\n0 " + size + "\n0000000000 65535 f \n";
     for (var i = 1; i < size; i++) x += ("0000000000" + xref[i]).slice(-10) + " 00000 n \n";
     put(x + "trailer\n<< /Size " + size + " /Root 1 0 R /Info " + infoId + " 0 R >>\nstartxref\n" + xpos + "\n%%EOF\n");
     return new Blob(chunks, { type: "application/pdf" });
@@ -4469,7 +4489,7 @@
     $("lzShare").hidden = !lzBlob;
   }
   function lzShow() { lzRender(); var dlg = $("lzDlg"); if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", ""); } }
-  function lzDirty() { lzBlob = null; lzDocx = null; lzHtml = null; $("lzShare").hidden = true; }
+  function lzDirty() { lzBlob = null; lzDocx = null; lzHtml = null; lzZip = null; $("lzShare").hidden = true; }
   function lzOpen(ll) {
     lzPinPos = ll;
     if (!lzPos || !lzPos.gps) lzSetPos();
@@ -4586,6 +4606,7 @@
   function lzFiles(kind) {   // kind : "docx" | "html" | rien (PDF seul)
     var f = [new File([lzBlob], lzBlobName, { type: "application/pdf" })];
     if (kind === "docx" && lzDocx) f.push(new File([lzDocx], lzDocxName, { type: LZ_DOCX }));
+    if (kind === "zip") return lzZip ? [new File([lzZip], lzZipName, { type: "application/zip" })] : [];
     if (kind === "html" && lzHtml) f.push(new File([lzHtml], lzHtmlName, { type: "text/html" }));
     return f;
   }
@@ -4608,7 +4629,14 @@
       if ($("lzWord").checked) { try { docx = lzBuildDocx(data); } catch (e) { wordErr = (e && e.message) || String(e); } }
       var html = null;
       if ($("lzWord").checked) { try { html = lzBuildHtml(data); } catch (e) { html = null; } }
-      lzBlob = blob; lzBlobName = base + ".pdf"; lzDocx = docx; lzDocxName = base + ".docx"; lzHtml = html; lzHtmlName = base + ".html";
+      lzBlob = blob; lzBlobName = base + ".pdf"; lzDocx = docx; lzDocxName = base + ".docx"; lzHtml = html; lzHtmlName = base + ".html"; lzZip = null; lzZipName = base + ".zip";
+      if (docx) {   // archive PDF + Word préparée à l'avance (le partage doit partir directement du toucher)
+        var zb = blob, zd = docx, zn = lzBlobName, zdn = lzDocxName;
+        Promise.all([zb.arrayBuffer(), zd.arrayBuffer()]).then(function (ab) {
+          if (lzBlob !== zb) return;
+          lzZip = zipStore([{ name: zn, data: new Uint8Array(ab[0]) }, { name: zdn, data: new Uint8Array(ab[1]) }]);
+        }).catch(function () {});
+      }
       lzDownload(blob, lzBlobName);
       if (docx) setTimeout(function () { lzDownload(docx, lzDocxName); }, 700);
       $("lzShare").textContent = (docx || html) ? "Partager PDF + version modifiable" : "Partager le PDF";
@@ -4632,6 +4660,7 @@
     var tries = [];   // du plus complet au plus simple ; Android refuse souvent le .docx, accepte le .html
     if (lzDocx) tries.push({ f: lzFiles("docx"), n: "PDF + Word partagés." });
     if (lzHtml) tries.push({ f: lzFiles("html"), n: "PDF + version modifiable (HTML) partagés : ouvrez le .html avec Word ou Google Docs pour le modifier." });
+    if (lzZip) tries.push({ f: lzFiles("zip"), n: "Archive .zip (PDF + Word) partagée." });
     tries.push({ f: lzFiles(), n: "PDF partagé (ce navigateur refuse la version modifiable)." });
     tries = tries.filter(function (t) { return lzCanShare(t.f); });
     if (!tries.length) { saveAll("Ce navigateur ne sait pas partager de fichiers."); return; }
@@ -4645,7 +4674,7 @@
   };
   $("lzReset").onclick = function () {
     if (!confirm("Effacer ce repérage (observation, photos, parcelle) ?")) return;
-    lzPos = null; lzParcel = null; lzPhotos = []; lzBlob = null; lzDocx = null; lzHtml = null; $("lzNote").value = ""; $("lzPhotoIn").value = ""; $("lzPhotoGalIn").value = "";
+    lzPos = null; lzParcel = null; lzPhotos = []; lzBlob = null; lzDocx = null; lzHtml = null; lzZip = null; $("lzNote").value = ""; $("lzPhotoIn").value = ""; $("lzPhotoGalIn").value = "";
     lzSetPos(); lzRender(); say("Repérage effacé.");
   };
   $("lzClose").onclick = function () { $("lzDlg").close(); };
